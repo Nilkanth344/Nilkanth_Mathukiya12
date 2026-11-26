@@ -1,63 +1,228 @@
-import joblib
-import pandas as pd
+#python
 import streamlit as st
+import pandas as pd
 
-st.set_page_config(page_title="Football Play Predictor", page_icon="⚽")
+from sklearn.preprocessing import LabelEncoder, StandardScaler
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestRegressor
 
-MODEL_PATH = "football.pkl"
-FEATURES = ["Outlook", "Temperature", "Humidity", "Wind"]
+
+# --------------------------------------------------
+# PAGE CONFIGURATION
+# --------------------------------------------------
+
+st.set_page_config(
+    page_title="Flight Price Prediction",
+    page_icon="✈️",
+    layout="wide"
+)
 
 
-@st.cache_resource
-def load_model():
-    """Load the saved model. Returns None if the file is missing or not a model."""
-    try:
-        model = joblib.load(MODEL_PATH)
-    except Exception:
-        return None
-    return model if hasattr(model, "predict") else None
+# --------------------------------------------------
+# TITLE
+# --------------------------------------------------
 
+st.title("✈️ Flight Booking Price Prediction")
+st.write("Enter flight details below to predict the ticket price.")
+
+
+# --------------------------------------------------
+# LOAD DATA
+# --------------------------------------------------
 
 @st.cache_data
 def load_data():
-    return pd.read_csv(r"C:\Users\Admin\Downloads\Deploy_Project_Streamlit")
+    df = pd.read_csv(r'C:\Users\Admin\Downloads\my_projects\datasets\Flight_Booking.csv')
+    return df
 
-
-st.title("⚽ Will we play football today?")
-st.write("Select the weather conditions and the model will predict the result.")
-
-model = load_model()
-if model is None:
-    st.error(
-        "`football.pkl` is not a valid trained model. "
-        "Run `python train_model.py` once to create it, then refresh this page."
-    )
-    st.stop()
 
 df = load_data()
 
-col1, col2 = st.columns(2)
-with col1:
-    outlook = st.selectbox("Outlook", sorted(df["Outlook"].unique()))
-    humidity = st.selectbox("Humidity", sorted(df["Humidity"].unique()))
-with col2:
-    temperature = st.selectbox("Temperature", sorted(df["Temperature"].unique()))
-    wind = st.selectbox("Wind", sorted(df["Wind"].unique()))
 
-if st.button("Predict", type="primary"):
-    X_new = pd.DataFrame(
-        [[outlook, temperature, humidity, wind]], columns=FEATURES
+# --------------------------------------------------
+# TRAIN MODEL
+# --------------------------------------------------
+
+@st.cache_resource
+def train_model(df):
+
+    data = df.copy()
+
+    # Drop unnecessary column if it exists
+    if "Unnamed: 0" in data.columns:
+        data = data.drop("Unnamed: 0", axis=1)
+
+    # Label Encoders
+    encoders = {}
+
+    categorical_columns = [
+        "airline",
+        "source_city",
+        "departure_time",
+        "stops",
+        "arrival_time",
+        "destination_city",
+        "class"
+    ]
+
+    for column in categorical_columns:
+        le = LabelEncoder()
+        data[column] = le.fit_transform(data[column])
+        encoders[column] = le
+
+    # Features and Target
+    X = data.drop(["price", "flight"], axis=1)
+    y = data["price"]
+
+    # Train Test Split
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size=0.20,
+        random_state=42
     )
-    pred = model.predict(X_new)[0]
 
-    if pred == "Yes":
-        st.success("✅ Yes, play football!")
-    else:
-        st.error("❌ No, don't play today.")
+    # Standardization
+    scaler = StandardScaler()
 
-    if hasattr(model, "predict_proba"):
-        probs = model.predict_proba(X_new)[0]
-        st.bar_chart(pd.Series(probs, index=model.classes_, name="Probability"))
+    X_train = scaler.fit_transform(X_train)
+    X_test = scaler.transform(X_test)
 
-with st.expander("View dataset"):
-    st.dataframe(df, use_container_width=True)
+    # Random Forest Model
+    model = RandomForestRegressor(
+        random_state=42
+    )
+
+    model.fit(X_train, y_train)
+
+    return model, scaler, encoders
+
+
+model, scaler, encoders = train_model(df)
+
+
+# --------------------------------------------------
+# SIDEBAR
+# --------------------------------------------------
+
+st.sidebar.header("Flight Details")
+
+airline = st.sidebar.selectbox(
+    "Airline",
+    sorted(df["airline"].unique())
+)
+
+source_city = st.sidebar.selectbox(
+    "Source City",
+    sorted(df["source_city"].unique())
+)
+
+destination_city = st.sidebar.selectbox(
+    "Destination City",
+    sorted(df["destination_city"].unique())
+)
+
+departure_time = st.sidebar.selectbox(
+    "Departure Time",
+    sorted(df["departure_time"].unique())
+)
+
+arrival_time = st.sidebar.selectbox(
+    "Arrival Time",
+    sorted(df["arrival_time"].unique())
+)
+
+stops = st.sidebar.selectbox(
+    "Number of Stops",
+    sorted(df["stops"].unique())
+)
+
+flight_class = st.sidebar.selectbox(
+    "Class",
+    sorted(df["class"].unique())
+)
+
+duration = st.sidebar.number_input(
+    "Duration (hours)",
+    min_value=0.0,
+    max_value=50.0,
+    value=2.0,
+    step=0.1
+)
+
+days_left = st.sidebar.number_input(
+    "Days Left",
+    min_value=1,
+    max_value=365,
+    value=10,
+    step=1
+)
+
+
+# --------------------------------------------------
+# DISPLAY INPUT
+# --------------------------------------------------
+
+st.subheader("Selected Flight Details")
+
+col1, col2, col3 = st.columns(3)
+
+with col1:
+    st.write("**Airline:**", airline)
+    st.write("**Source:**", source_city)
+    st.write("**Destination:**", destination_city)
+
+with col2:
+    st.write("**Departure:**", departure_time)
+    st.write("**Arrival:**", arrival_time)
+    st.write("**Stops:**", stops)
+
+with col3:
+    st.write("**Class:**", flight_class)
+    st.write("**Duration:**", duration)
+    st.write("**Days Left:**", days_left)
+
+
+# --------------------------------------------------
+# PREDICTION
+# --------------------------------------------------
+
+if st.button("🔮 Predict Flight Price"):
+
+    # Convert categorical values using
+    # the same LabelEncoders used during training
+
+    input_data = pd.DataFrame({
+        "airline": [encoders["airline"].transform([airline])[0]],
+        "source_city": [encoders["source_city"].transform([source_city])[0]],
+        "departure_time": [
+            encoders["departure_time"].transform([departure_time])[0]
+        ],
+        "stops": [encoders["stops"].transform([stops])[0]],
+        "arrival_time": [
+            encoders["arrival_time"].transform([arrival_time])[0]
+        ],
+        "destination_city": [
+            encoders["destination_city"].transform([destination_city])[0]
+        ],
+        "class": [
+            encoders["class"].transform([flight_class])[0]
+        ],
+        "duration": [duration],
+        "days_left": [days_left]
+    })
+
+    # Standardization
+    input_scaled = scaler.transform(input_data)
+
+
+    # Prediction
+    prediction = model.predict(input_scaled)
+
+
+    # Result
+    predicted_price = prediction[0]
+
+    st.success(
+        f"✈️ Predicted Flight Price: ₹{predicted_price:,.2f}"
+    )
